@@ -21,6 +21,9 @@ public static class IHeaderDictionaryExtension
     /// <returns>Converts headers to a compact JSON string without LINQ allocations.</returns>
     public static string ToJsonString(this IHeaderDictionary headers)
     {
+        if (headers.Count == 0)
+            return "{}";
+
         // If headers are small, 512 is usually enough;
         var buffer = new ArrayBufferWriter<byte>(512);
 
