@@ -1,3 +1,4 @@
+using System;
 ﻿using System.Buffers;
 using System.Text;
 using System.Text.Json;
@@ -9,12 +10,11 @@ namespace Soenneker.Extensions.Dictionaries.IHeader;
 /// <summary>
 /// A collection of helpful IHeaderDictionary extension methods
 /// </summary>
-// ReSharper disable once InconsistentNaming
-/// <summary>
-/// Represents the i header dictionary extension.
-/// </summary>
 public static class IHeaderDictionaryExtension
 {
+    [ThreadStatic]
+    private static (ArrayBufferWriter<byte> Buffer, Utf8JsonWriter Writer) _cached;
+
     /// <summary>
     /// Converts headers to a compact JSON string without LINQ allocations.
     /// </summary>
@@ -24,18 +24,31 @@ public static class IHeaderDictionaryExtension
         if (headers.Count == 0)
             return "{}";
 
-        // If headers are small, 512 is usually enough;
-        var buffer = new ArrayBufferWriter<byte>(512);
+        // Take the pair out of the cache while a custom header enumerator might reenter.
+        (ArrayBufferWriter<byte>? buffer, Utf8JsonWriter? writer) = _cached;
+        _cached = default;
+        buffer ??= new ArrayBufferWriter<byte>(512);
+        writer ??= new Utf8JsonWriter(buffer, new JsonWriterOptions { SkipValidation = true });
 
-        var writerOptions = new JsonWriterOptions
+        try
         {
-            // Safe here because we control the structure and property names come from the server header collection.
-            // (If you ever pass arbitrary untrusted property names, keep validation on.)
-            SkipValidation = true
-        };
+            WriteHeaders(headers, writer);
+            writer.Flush();
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+        finally
+        {
+            writer.Reset(buffer);
+            buffer.Clear();
+            if (buffer.Capacity <= 16 * 1024)
+                _cached = (buffer, writer);
+            else
+                writer.Dispose();
+        }
+    }
 
-        using var writer = new Utf8JsonWriter(buffer, writerOptions);
-
+    private static void WriteHeaders(IHeaderDictionary headers, Utf8JsonWriter writer)
+    {
         writer.WriteStartObject();
 
         foreach ((string key, StringValues values) in headers)
@@ -59,9 +72,5 @@ public static class IHeaderDictionaryExtension
         }
 
         writer.WriteEndObject();
-        writer.Flush();
-
-        // Final string allocation is unavoidable.
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }
