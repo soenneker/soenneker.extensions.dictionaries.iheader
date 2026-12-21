@@ -51,26 +51,38 @@ public static class IHeaderDictionaryExtension
     {
         writer.WriteStartObject();
 
-        foreach ((string key, StringValues values) in headers)
+        if (headers.GetType() == typeof(HeaderDictionary))
         {
-            writer.WritePropertyName(key);
-
-            int count = values.Count;
-
-            if (count <= 1)
-            {
-                // Avoid StringValues.ToString() to prevent join allocations / formatting paths.
-                // If count == 0, write empty string (matches StringValues.ToString() behavior)
-                writer.WriteStringValue(count == 1 ? values[0] : string.Empty);
-                continue;
-            }
-
-            writer.WriteStartArray();
-            for (int i = 0; i < count; i++)
-                writer.WriteStringValue(values[i]);
-            writer.WriteEndArray();
+            var dictionary = (HeaderDictionary)headers;
+            foreach ((string key, StringValues values) in dictionary)
+                WriteHeader(writer, key, values);
+        }
+        else
+        {
+            foreach ((string key, StringValues values) in headers)
+                WriteHeader(writer, key, values);
         }
 
         writer.WriteEndObject();
+    }
+
+    private static void WriteHeader(Utf8JsonWriter writer, string key, StringValues values)
+    {
+        writer.WritePropertyName(key);
+
+        int count = values.Count;
+
+        if (count <= 1)
+        {
+            // Avoid StringValues.ToString() to prevent join allocations / formatting paths.
+            // If count == 0, write empty string (matches StringValues.ToString() behavior)
+            writer.WriteStringValue(count == 1 ? values[0] : string.Empty);
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < count; i++)
+            writer.WriteStringValue(values[i]);
+        writer.WriteEndArray();
     }
 }
